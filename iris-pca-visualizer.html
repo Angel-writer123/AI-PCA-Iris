@@ -1,0 +1,1291 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="鸢尾花 PCA 降维交互可视化：主成分散点、方差贡献率、降维与重构误差。">
+  <title>鸢尾花 PCA 降维可视化</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f6f3;
+      --surface: rgba(255, 255, 255, 0.86);
+      --surface-solid: #ffffff;
+      --text: #18201d;
+      --muted: #66736d;
+      --border: rgba(30, 48, 41, 0.13);
+      --grid: rgba(30, 48, 41, 0.10);
+      --accent: #0c7d70;
+      --accent-soft: rgba(12, 125, 112, 0.12);
+      --orange: #d76735;
+      --blue: #2878b5;
+      --green: #3d8c62;
+      --shadow: 0 18px 60px rgba(34, 51, 44, 0.10);
+      --font: "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+      --mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1110;
+        --surface: rgba(18, 27, 24, 0.90);
+        --surface-solid: #121b18;
+        --text: #eef5f1;
+        --muted: #98a9a1;
+        --border: rgba(194, 218, 207, 0.14);
+        --grid: rgba(194, 218, 207, 0.10);
+        --accent: #5bd4c1;
+        --accent-soft: rgba(91, 212, 193, 0.12);
+        --orange: #f18c61;
+        --blue: #72b7ee;
+        --green: #79ca96;
+        --shadow: 0 20px 70px rgba(0, 0, 0, 0.28);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      min-width: 320px;
+      background: var(--bg);
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      font-family: var(--font);
+      background:
+        radial-gradient(circle at 12% -10%, rgba(61, 140, 98, 0.16), transparent 35rem),
+        radial-gradient(circle at 90% 2%, rgba(40, 120, 181, 0.12), transparent 32rem),
+        var(--bg);
+    }
+
+    button,
+    select {
+      font: inherit;
+    }
+
+    button,
+    select {
+      cursor: pointer;
+    }
+
+    button:focus-visible,
+    select:focus-visible,
+    svg:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .app {
+      width: min(1380px, 100%);
+      margin: 0 auto;
+      padding: 28px clamp(16px, 3vw, 38px) 34px;
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 24px;
+      align-items: end;
+      margin-bottom: 20px;
+    }
+
+    .eyebrow {
+      margin: 0 0 8px;
+      color: var(--accent);
+      font-family: var(--mono);
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+
+    h1 {
+      max-width: 820px;
+      font-size: clamp(28px, 4vw, 48px);
+      font-weight: 550;
+      letter-spacing: -0.045em;
+      line-height: 1.08;
+    }
+
+    .lead {
+      max-width: 720px;
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.72;
+    }
+
+    .dataset-meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+      max-width: 320px;
+    }
+
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      color: var(--muted);
+      background: var(--surface);
+      font-family: var(--mono);
+      font-size: 11px;
+      white-space: nowrap;
+    }
+
+    .dashboard {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    .panel {
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+    }
+
+    .plot-panel {
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .plot-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 16px 18px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .head-copy h2 {
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .head-copy p {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .axis-controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .field {
+      display: grid;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    select {
+      min-height: 36px;
+      min-width: 108px;
+      padding: 0 28px 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      color: var(--text);
+      background: var(--surface-solid);
+      font-size: 12px;
+    }
+
+    .chart-wrap {
+      position: relative;
+      min-height: 520px;
+      padding: 4px 8px 0;
+      background:
+        radial-gradient(circle at 50% 45%, var(--accent-soft), transparent 54%),
+        transparent;
+    }
+
+    #scatter {
+      display: block;
+      width: 100%;
+      height: 520px;
+    }
+
+    .chart-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 0 18px 15px;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      align-items: center;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .legend-shape {
+      width: 10px;
+      height: 10px;
+      border: 1px solid currentColor;
+      background: currentColor;
+    }
+
+    .legend-shape.circle {
+      border-radius: 50%;
+    }
+
+    .legend-shape.diamond {
+      transform: rotate(45deg) scale(0.82);
+    }
+
+    .legend-shape.triangle {
+      width: 0;
+      height: 0;
+      border: 0;
+      border-right: 5px solid transparent;
+      border-bottom: 9px solid currentColor;
+      border-left: 5px solid transparent;
+      background: transparent;
+    }
+
+    .legend-scale {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+
+    .scale-gradient {
+      width: 84px;
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #5aa9e6, #8acb78, #f2b84b, #ed6a5a);
+    }
+
+    .tooltip {
+      position: fixed;
+      z-index: 20;
+      display: none;
+      width: min(250px, calc(100vw - 24px));
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      background: var(--surface-solid);
+      box-shadow: 0 12px 35px rgba(0, 0, 0, 0.16);
+      font-size: 11px;
+      line-height: 1.55;
+      pointer-events: none;
+    }
+
+    .tooltip.visible {
+      display: block;
+    }
+
+    .tooltip strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .tooltip-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 2px 10px;
+      font-family: var(--mono);
+    }
+
+    .inspector {
+      display: grid;
+      align-content: start;
+      gap: 1px;
+      overflow: hidden;
+    }
+
+    .inspector-head {
+      padding: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .inspector-head h2 {
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .inspector-head p {
+      margin-top: 5px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .metric-list {
+      display: grid;
+      padding: 4px 18px;
+    }
+
+    .metric {
+      padding: 14px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .metric:last-child {
+      border-bottom: 0;
+    }
+
+    .metric-label {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .metric-value {
+      display: block;
+      margin-top: 4px;
+      font-family: var(--mono);
+      font-size: 23px;
+      font-weight: 500;
+      letter-spacing: -0.04em;
+    }
+
+    .metric-note {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .k-block {
+      padding: 18px;
+      border-top: 1px solid var(--border);
+    }
+
+    .control-label {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 9px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .k-buttons {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .k-button,
+    .mode-button,
+    .species-button {
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: transparent;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+
+    .k-button {
+      min-height: 36px;
+      border-radius: 8px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .k-button:hover,
+    .mode-button:hover,
+    .species-button:hover {
+      color: var(--text);
+      background: var(--accent-soft);
+    }
+
+    .k-button.active,
+    .mode-button.active,
+    .species-button[aria-pressed="true"] {
+      border-color: var(--accent);
+      color: var(--text);
+      background: var(--accent-soft);
+    }
+
+    .secondary-controls {
+      display: grid;
+      gap: 12px;
+      padding: 0 18px 18px;
+    }
+
+    .mode-buttons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .mode-button {
+      min-height: 34px;
+      padding: 5px 8px;
+      border-radius: 8px;
+      font-size: 11px;
+    }
+
+    .species-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .species-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 32px;
+      padding: 0 8px;
+      border-radius: 8px;
+      font-size: 10px;
+    }
+
+    .species-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--dot-color);
+    }
+
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(260px, 0.52fr);
+      gap: 14px;
+      margin-top: 14px;
+    }
+
+    .variance-panel,
+    .detail-panel {
+      padding: 17px 18px 18px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+
+    .section-head h2 {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .section-head span {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+
+    .variance-grid {
+      display: grid;
+      gap: 10px;
+    }
+
+    .variance-row {
+      display: grid;
+      grid-template-columns: 42px minmax(0, 1fr) 54px;
+      gap: 10px;
+      align-items: center;
+      opacity: 0.55;
+    }
+
+    .variance-row.included {
+      opacity: 1;
+    }
+
+    .variance-name,
+    .variance-value {
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+
+    .variance-value {
+      color: var(--muted);
+      text-align: right;
+    }
+
+    .variance-track {
+      height: 8px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: var(--grid);
+    }
+
+    .variance-fill {
+      height: 100%;
+      border-radius: inherit;
+      background: var(--accent);
+      transition: width 220ms ease;
+    }
+
+    .selected-card {
+      min-height: 162px;
+    }
+
+    .sample-title {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 12px;
+    }
+
+    .sample-index {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      place-items: center;
+      border-radius: 50%;
+      color: var(--accent);
+      background: var(--accent-soft);
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .sample-name {
+      font-size: 13px;
+      font-weight: 600;
+      text-transform: capitalize;
+    }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px 16px;
+    }
+
+    .detail-key {
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .detail-value {
+      margin-top: 1px;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    .footnote {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      line-height: 1.65;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .axis-label {
+      fill: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    .tick-label {
+      fill: var(--muted);
+      font-family: var(--mono);
+      font-size: 9px;
+    }
+
+    .grid-line {
+      stroke: var(--grid);
+      stroke-width: 1;
+    }
+
+    .zero-line {
+      stroke: var(--muted);
+      stroke-opacity: 0.32;
+      stroke-width: 1;
+    }
+
+    .point {
+      stroke: var(--surface-solid);
+      stroke-width: 1.1;
+      vector-effect: non-scaling-stroke;
+      transition: opacity 120ms ease, stroke-width 120ms ease;
+    }
+
+    .point.hovered {
+      stroke: var(--text);
+      stroke-width: 2;
+    }
+
+    .selection-ring {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 2;
+      pointer-events: none;
+    }
+
+    @media (max-width: 940px) {
+      .hero {
+        grid-template-columns: 1fr;
+      }
+
+      .dataset-meta {
+        max-width: none;
+        justify-content: flex-start;
+      }
+
+      .dashboard {
+        grid-template-columns: 1fr;
+      }
+
+      .inspector {
+        grid-template-columns: minmax(180px, 0.8fr) minmax(220px, 1.2fr);
+      }
+
+      .inspector-head,
+      .metric-list {
+        grid-column: 1;
+      }
+
+      .k-block,
+      .secondary-controls {
+        grid-column: 2;
+      }
+
+      .k-block {
+        grid-row: 1;
+        border-top: 0;
+      }
+
+      .secondary-controls {
+        grid-row: 2;
+      }
+    }
+
+    @media (max-width: 680px) {
+      .app {
+        padding: 18px 12px 24px;
+      }
+
+      .plot-head {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .axis-controls {
+        width: 100%;
+        justify-content: flex-start;
+      }
+
+      .field {
+        flex: 1 1 120px;
+      }
+
+      select {
+        width: 100%;
+      }
+
+      .chart-wrap,
+      #scatter {
+        min-height: 430px;
+        height: 430px;
+      }
+
+      .chart-footer {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .inspector {
+        display: block;
+      }
+
+      .k-block {
+        border-top: 1px solid var(--border);
+      }
+
+      .bottom-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">PCA LAB · IRIS DATASET</p>
+        <h1>鸢尾花在主成分平面中的结构</h1>
+        <p class="lead">主成分分析不读取类别标签，只寻找方差最大的正交方向。这里用类别和重构误差辅助观察二维投影保留了哪些信息。</p>
+      </div>
+      <div class="dataset-meta" aria-label="数据集信息">
+        <span class="meta-pill">150 samples</span>
+        <span class="meta-pill">4 features</span>
+        <span class="meta-pill">center → covariance → eig</span>
+      </div>
+    </header>
+
+    <section class="dashboard">
+      <article class="panel plot-panel">
+        <div class="plot-head">
+          <div class="head-copy">
+            <h2>主成分得分散点</h2>
+            <p>选择任意两个主成分作为坐标轴；类别筛选和颜色模式会立即更新。</p>
+          </div>
+          <div class="axis-controls">
+            <label class="field" for="x-axis">横轴
+              <select id="x-axis">
+                <option value="0">PC1</option>
+                <option value="1">PC2</option>
+                <option value="2">PC3</option>
+                <option value="3">PC4</option>
+              </select>
+            </label>
+            <label class="field" for="y-axis">纵轴
+              <select id="y-axis">
+                <option value="0">PC1</option>
+                <option value="1" selected>PC2</option>
+                <option value="2">PC3</option>
+                <option value="3">PC4</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <svg id="scatter" role="img" aria-labelledby="scatter-title scatter-desc"></svg>
+          <p class="sr-only" id="scatter-title">鸢尾花前两个主成分散点图</p>
+          <p class="sr-only" id="scatter-desc">每个点代表一朵鸢尾花。类别使用颜色和形状共同区分，下方详情显示当前选中的样本。</p>
+          <div class="tooltip" id="tooltip" role="status"></div>
+        </div>
+        <div class="chart-footer">
+          <div class="legend" id="legend"></div>
+          <span class="meta-pill" id="visible-count">150 points</span>
+        </div>
+      </article>
+
+      <aside class="panel inspector" aria-label="PCA 摘要与投影控制">
+        <div class="inspector-head">
+          <h2>降维摘要</h2>
+          <p id="summary-copy">二维投影保留主要方差，也保留大部分类别分离结构。</p>
+        </div>
+        <div class="metric-list">
+          <div class="metric">
+            <span class="metric-label">累计保留方差</span>
+            <span class="metric-value" id="retained-variance">—</span>
+            <span class="metric-note" id="retained-note">—</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">平均特征重构 RMSE</span>
+            <span class="metric-value" id="mean-rmse">—</span>
+            <span class="metric-note">基于原始 4 个特征尺度</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">当前可见样本</span>
+            <span class="metric-value" id="selected-count">150</span>
+            <span class="metric-note">切换类别以聚焦比较</span>
+          </div>
+        </div>
+        <div class="k-block">
+          <div class="control-label"><span>保留主成分数 k</span><span id="k-readout">2 / 4</span></div>
+          <div class="k-buttons" id="k-buttons" aria-label="选择保留的主成分数">
+            <button class="k-button" type="button" data-k="1" aria-pressed="false">1</button>
+            <button class="k-button active" type="button" data-k="2" aria-pressed="true">2</button>
+            <button class="k-button" type="button" data-k="3" aria-pressed="false">3</button>
+            <button class="k-button" type="button" data-k="4" aria-pressed="false">4</button>
+          </div>
+        </div>
+        <div class="secondary-controls">
+          <div>
+            <div class="control-label"><span>点的颜色</span></div>
+            <div class="mode-buttons" id="color-mode">
+              <button class="mode-button active" type="button" data-mode="species" aria-pressed="true">鸢尾花类别</button>
+              <button class="mode-button" type="button" data-mode="error" aria-pressed="false">重构误差</button>
+            </div>
+          </div>
+          <div>
+            <div class="control-label"><span>显示类别</span></div>
+            <div class="species-buttons" id="species-filter"></div>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="bottom-grid">
+      <article class="panel variance-panel">
+        <div class="section-head">
+          <h2>各主成分方差贡献率</h2>
+          <span id="variance-caption">蓝色表示当前保留</span>
+        </div>
+        <div class="variance-grid" id="variance-grid"></div>
+      </article>
+      <article class="panel detail-panel">
+        <div class="section-head">
+          <h2>样本详情</h2>
+          <span id="detail-caption">悬停或点击数据点</span>
+        </div>
+        <div class="selected-card" id="sample-detail" aria-live="polite"></div>
+        <div class="footnote">PCA 在 4 维中心化数据上完成；散点中的坐标为 Z = XcW。类别不参与拟合。</div>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    const DATA = {"samples":[{"id":0,"species":0,"features":[5.1,3.5,1.4,0.2],"scores":[2.68413,0.3194,0.02791,0.00226],"errors":[0.32062,0.02801,0.00226,0.0]},{"id":1,"species":0,"features":[4.9,3.0,1.4,0.2],"scores":[2.71414,-0.177,0.21046,0.09903],"errors":[0.29229,0.2326,0.09903,0.0]},{"id":2,"species":0,"features":[4.7,3.2,1.3,0.2],"scores":[2.88899,-0.14495,-0.0179,0.01997],"errors":[0.14741,0.02682,0.01997,0.0]},{"id":3,"species":0,"features":[4.6,3.1,1.5,0.2],"scores":[2.74534,-0.3183,-0.03156,-0.07558],"errors":[0.32867,0.0819,0.07558,0.0]},{"id":4,"species":0,"features":[5.0,3.6,1.4,0.2],"scores":[2.72872,0.32675,-0.09008,-0.06126],"errors":[0.34443,0.10894,0.06126,0.0]},{"id":5,"species":0,"features":[5.4,3.9,1.7,0.4],"scores":[2.28086,0.74133,-0.16868,-0.0242],"errors":[0.76066,0.1704,0.0242,0.0]},{"id":6,"species":0,"features":[4.6,3.4,1.4,0.3],"scores":[2.82054,-0.08946,-0.25789,-0.04814],"errors":[0.27718,0.26235,0.04814,0.0]},{"id":7,"species":0,"features":[5.0,3.4,1.5,0.2],"scores":[2.62614,0.16338,0.02188,-0.0453],"errors":[0.17095,0.05031,0.0453,0.0]},{"id":8,"species":0,"features":[4.4,2.9,1.4,0.2],"scores":[2.88638,-0.57831,-0.02076,-0.02674],"errors":[0.5793,0.03386,0.02674,0.0]},{"id":9,"species":0,"features":[4.9,3.1,1.5,0.1],"scores":[2.67276,-0.11377,0.19763,-0.0563],"errors":[0.23489,0.20549,0.0563,0.0]},{"id":10,"species":0,"features":[5.4,3.7,1.5,0.2],"scores":[2.50695,0.64507,0.07532,-0.01502],"errors":[0.64962,0.0768,0.01502,0.0]},{"id":11,"species":0,"features":[4.8,3.4,1.6,0.2],"scores":[2.61276,0.01473,-0.10215,-0.15638],"errors":[0.18737,0.18679,0.15638,0.0]},{"id":12,"species":0,"features":[4.8,3.0,1.4,0.1],"scores":[2.78611,-0.23511,0.20684,-0.00789],"errors":[0.31325,0.20699,0.00789,0.0]},{"id":13,"species":0,"features":[4.3,3.0,1.1,0.1],"scores":[3.2238,-0.51139,-0.0613,-0.02168],"errors":[0.51551,0.06502,0.02168,0.0]},{"id":14,"species":0,"features":[5.8,4.0,1.2,0.2],"scores":[2.64475,1.17876,0.15163,0.15921],"errors":[1.19909,0.21986,0.15921,0.0]},{"id":15,"species":0,"features":[5.7,4.4,1.5,0.4],"scores":[2.38604,1.33806,-0.27778,0.00655],"errors":[1.36661,0.27785,0.00655,0.0]},{"id":16,"species":0,"features":[5.4,3.9,1.3,0.4],"scores":[2.62353,0.81068,-0.13818,0.16773],"errors":[0.8393,0.21732,0.16773,0.0]},{"id":17,"species":0,"features":[5.1,3.5,1.4,0.3],"scores":[2.6483,0.31185,-0.02667,0.07763],"errors":[0.32247,0.08208,0.07763,0.0]},{"id":18,"species":0,"features":[5.7,3.8,1.7,0.3],"scores":[2.19982,0.87284,0.12031,0.02705],"errors":[0.88151,0.12331,0.02705,0.0]},{"id":19,"species":0,"features":[5.1,3.8,1.5,0.3],"scores":[2.58799,0.51356,-0.21367,-0.06627],"errors":[0.56017,0.22371,0.06627,0.0]},{"id":20,"species":0,"features":[5.4,3.4,1.7,0.2],"scores":[2.31026,0.39135,0.23944,-0.01507],"errors":[0.45903,0.23992,0.01507,0.0]},{"id":21,"species":0,"features":[5.1,3.7,1.5,0.4],"scores":[2.54371,0.433,-0.20846,0.04107],"errors":[0.48231,0.21246,0.04107,0.0]},{"id":22,"species":0,"features":[4.6,3.6,1.0,0.2],"scores":[3.21594,0.13347,-0.2924,0.00448],"errors":[0.32145,0.29243,0.00448,0.0]},{"id":23,"species":0,"features":[5.1,3.3,1.7,0.5],"scores":[2.30273,0.09871,-0.03912,0.14835],"errors":[0.18244,0.15342,0.14835,0.0]},{"id":24,"species":0,"features":[4.8,3.4,1.9,0.2],"scores":[2.35575,-0.03728,-0.12502,-0.30033],"errors":[0.32744,0.32531,0.30033,0.0]},{"id":25,"species":0,"features":[5.0,3.0,1.6,0.2],"scores":[2.50667,-0.14602,0.25342,0.03461],"errors":[0.29452,0.25577,0.03461,0.0]},{"id":26,"species":0,"features":[5.0,3.4,1.6,0.4],"scores":[2.46882,0.13095,-0.09491,0.05745],"errors":[0.17163,0.11094,0.05745,0.0]},{"id":27,"species":0,"features":[5.2,3.5,1.5,0.2],"scores":[2.56232,0.36772,0.07849,-0.01417],"errors":[0.37627,0.07976,0.01417,0.0]},{"id":28,"species":0,"features":[5.2,3.4,1.4,0.2],"scores":[2.63953,0.31204,0.14591,0.06578],"errors":[0.35069,0.16005,0.06578,0.0]},{"id":29,"species":0,"features":[4.7,3.2,1.6,0.2],"scores":[2.63199,-0.19696,-0.04077,-0.12398],"errors":[0.23628,0.13051,0.12398,0.0]},{"id":30,"species":0,"features":[4.8,3.1,1.6,0.2],"scores":[2.5874,-0.20432,0.07722,-0.06046],"errors":[0.22664,0.09808,0.06046,0.0]},{"id":31,"species":0,"features":[5.4,3.4,1.5,0.4],"scores":[2.40993,0.41092,0.14552,0.23163],"errors":[0.49365,0.27355,0.23163,0.0]},{"id":32,"species":0,"features":[5.2,4.1,1.5,0.1],"scores":[2.64886,0.81336,-0.22567,-0.28137],"errors":[0.88975,0.36069,0.28137,0.0]},{"id":33,"species":0,"features":[5.5,4.2,1.4,0.2],"scores":[2.59874,1.09315,-0.15781,-0.09535],"errors":[1.10859,0.18438,0.09535,0.0]},{"id":34,"species":0,"features":[4.9,3.1,1.5,0.2],"scores":[2.63693,-0.12132,0.14305,0.01907],"errors":[0.18854,0.14432,0.01907,0.0]},{"id":35,"species":0,"features":[5.0,3.2,1.2,0.2],"scores":[2.86624,0.06936,0.16433,0.1626],"errors":[0.24136,0.23118,0.1626,0.0]},{"id":36,"species":0,"features":[5.5,3.5,1.3,0.2],"scores":[2.62524,0.59937,0.26835,0.17644],"errors":[0.67999,0.32116,0.17644,0.0]},{"id":37,"species":0,"features":[4.9,3.6,1.4,0.1],"scores":[2.80068,0.26864,-0.0937,-0.16817],"errors":[0.3305,0.19251,0.16817,0.0]},{"id":38,"species":0,"features":[4.4,3.0,1.3,0.2],"scores":[2.9805,-0.48796,-0.07293,-0.01073],"errors":[0.49349,0.07371,0.01073,0.0]},{"id":39,"species":0,"features":[5.1,3.4,1.5,0.2],"scores":[2.59001,0.22904,0.08008,-0.01375],"errors":[0.24303,0.08125,0.01375,0.0]},{"id":40,"species":0,"features":[5.0,3.5,1.3,0.3],"scores":[2.7701,0.26353,-0.07725,0.09406],"errors":[0.29028,0.12172,0.09406,0.0]},{"id":41,"species":0,"features":[4.5,2.3,1.3,0.3],"scores":[2.84937,-0.94096,0.34923,0.31999],"errors":[1.05345,0.47366,0.31999,0.0]},{"id":42,"species":0,"features":[4.4,3.2,1.3,0.2],"scores":[2.99741,-0.34193,-0.19251,-0.07468],"errors":[0.39944,0.20649,0.07468,0.0]},{"id":43,"species":0,"features":[5.0,3.5,1.6,0.6],"scores":[2.40561,0.18887,-0.26387,0.17621],"errors":[0.36925,0.31729,0.17621,0.0]},{"id":44,"species":0,"features":[5.1,3.8,1.9,0.4],"scores":[2.20949,0.43666,-0.29874,-0.18284],"errors":[0.55978,0.35026,0.18284,0.0]},{"id":45,"species":0,"features":[4.8,3.0,1.4,0.3],"scores":[2.71445,-0.25021,0.09768,0.14284],"errors":[0.30422,0.17305,0.14284,0.0]},{"id":46,"species":0,"features":[5.1,3.8,1.6,0.2],"scores":[2.53815,0.50377,-0.16671,-0.18962],"errors":[0.5635,0.25248,0.18962,0.0]},{"id":47,"species":0,"features":[4.6,3.2,1.4,0.2],"scores":[2.83946,-0.22795,-0.08373,-0.05956],"errors":[0.25003,0.10275,0.05956,0.0]},{"id":48,"species":0,"features":[5.3,3.7,1.5,0.2],"scores":[2.54309,0.57941,0.01712,-0.04657],"errors":[0.58153,0.04961,0.04657,0.0]},{"id":49,"species":0,"features":[5.0,3.3,1.4,0.2],"scores":[2.70336,0.10771,0.08929,0.03466],"errors":[0.14414,0.09578,0.03466,0.0]},{"id":50,"species":1,"features":[7.0,3.2,4.7,1.4],"scores":[-1.28483,0.68516,0.40657,0.01853],"errors":[0.79692,0.40699,0.01853,0.0]},{"id":51,"species":1,"features":[6.4,3.2,4.5,1.5],"scores":[-0.93249,0.31833,0.01801,0.00057],"errors":[0.31884,0.01802,0.00057,0.0]},{"id":52,"species":1,"features":[6.9,3.1,4.9,1.5],"scores":[-1.4643,0.50426,0.33833,-0.00165],"errors":[0.60725,0.33833,0.00165,0.0]},{"id":53,"species":1,"features":[5.5,2.3,4.0,1.3],"scores":[-0.18332,-0.82796,0.17959,0.09357],"errors":[0.85236,0.2025,0.09357,0.0]},{"id":54,"species":1,"features":[6.5,2.8,4.6,1.5],"scores":[-1.0881,0.07459,0.30776,0.11202],"errors":[0.3359,0.32751,0.11202,0.0]},{"id":55,"species":1,"features":[5.7,2.8,4.5,1.3],"scores":[-0.64167,-0.41825,-0.04108,-0.24312],"errors":[0.48551,0.24656,0.24312,0.0]},{"id":56,"species":1,"features":[6.3,3.3,4.7,1.6],"scores":[-1.09506,0.28347,-0.16981,-0.08356],"errors":[0.34084,0.18925,0.08356,0.0]},{"id":57,"species":1,"features":[4.9,2.4,3.3,1.0],"scores":[0.74912,-1.00489,-0.0123,-0.01791],"errors":[1.00513,0.02173,0.01791,0.0]},{"id":58,"species":1,"features":[6.6,2.9,4.6,1.3],"scores":[-1.04413,0.22836,0.41534,-0.03913],"errors":[0.47559,0.41718,0.03913,0.0]},{"id":59,"species":1,"features":[5.2,2.7,3.9,1.4],"scores":[0.00875,-0.72308,-0.28114,-0.00562],"errors":[0.77583,0.2812,0.00562,0.0]},{"id":60,"species":1,"features":[5.0,2.0,3.5,1.0],"scores":[0.50784,-1.26597,0.26982,0.04556],"errors":[1.29521,0.27364,0.04556,0.0]},{"id":61,"species":1,"features":[5.9,3.0,4.2,1.5],"scores":[-0.5117,-0.10398,-0.13055,0.05072],"errors":[0.17443,0.14005,0.05072,0.0]},{"id":62,"species":1,"features":[6.0,2.2,4.0,1.0],"scores":[-0.26498,-0.55004,0.69415,0.05719],"errors":[0.8875,0.6965,0.05719,0.0]},{"id":63,"species":1,"features":[6.1,2.9,4.7,1.4],"scores":[-0.98493,-0.12482,0.06211,-0.1695],"errors":[0.21947,0.18052,0.1695,0.0]},{"id":64,"species":1,"features":[5.6,2.9,3.6,1.3],"scores":[0.17393,-0.25485,-0.09046,0.12522],"errors":[0.29801,0.15447,0.12522,0.0]},{"id":65,"species":1,"features":[6.7,3.1,4.4,1.4],"scores":[-0.92786,0.46718,0.31462,0.0998],"errors":[0.57202,0.33007,0.0998,0.0]},{"id":66,"species":1,"features":[5.6,3.0,4.5,1.5],"scores":[-0.66028,-0.35297,-0.32803,-0.18788],"errors":[0.51719,0.37802,0.18788,0.0]},{"id":67,"species":1,"features":[5.8,2.7,4.1,1.0],"scores":[-0.2361,-0.33361,0.27116,-0.21376],"errors":[0.48012,0.34528,0.21376,0.0]},{"id":68,"species":1,"features":[6.2,2.2,4.5,1.5],"scores":[-0.94473,-0.54315,0.49952,0.25719],"errors":[0.78146,0.56184,0.25719,0.0]},{"id":69,"species":1,"features":[5.6,2.5,3.9,1.1],"scores":[-0.04523,-0.58383,0.235,-0.04158],"errors":[0.63073,0.23865,0.04158,0.0]},{"id":70,"species":1,"features":[5.9,3.2,4.8,1.8],"scores":[-1.11628,-0.08462,-0.45962,-0.07503],"errors":[0.47333,0.46571,0.07503,0.0]},{"id":71,"species":1,"features":[6.1,2.8,4.0,1.3],"scores":[-0.35789,-0.06893,0.22985,0.123],"errors":[0.26965,0.26069,0.123,0.0]},{"id":72,"species":1,"features":[6.3,2.5,4.9,1.5],"scores":[-1.29818,-0.32779,0.34785,0.00089],"errors":[0.47796,0.34786,0.00089,0.0]},{"id":73,"species":1,"features":[6.1,2.8,4.7,1.2],"scores":[-0.92173,-0.18274,0.23107,-0.28826],"errors":[0.41216,0.36944,0.28826,0.0]},{"id":74,"species":1,"features":[6.4,2.9,4.3,1.3],"scores":[-0.71485,0.14906,0.3218,0.04172],"errors":[0.35709,0.32449,0.04172,0.0]},{"id":75,"species":1,"features":[6.6,3.0,4.4,1.4],"scores":[-0.90017,0.3285,0.31621,0.10023],"errors":[0.46685,0.33171,0.10023,0.0]},{"id":76,"species":1,"features":[6.8,2.8,4.8,1.4],"scores":[-1.33202,0.24444,0.5217,0.03533],"errors":[0.57721,0.5229,0.03533,0.0]},{"id":77,"species":1,"features":[6.7,3.0,5.0,1.7],"scores":[-1.5578,0.2675,0.16492,0.06997],"errors":[0.32194,0.17915,0.06997,0.0]},{"id":78,"species":1,"features":[6.0,2.9,4.5,1.5],"scores":[-0.81329,-0.16335,-0.03542,-0.02971],"errors":[0.16977,0.04623,0.02971,0.0]},{"id":79,"species":1,"features":[5.7,2.6,3.5,1.0],"scores":[0.30558,-0.36826,0.31849,0.07457],"errors":[0.49256,0.3271,0.07457,0.0]},{"id":80,"species":1,"features":[5.5,2.4,3.8,1.1],"scores":[0.06813,-0.70517,0.24421,0.00683],"errors":[0.74629,0.24431,0.00683,0.0]},{"id":81,"species":1,"features":[5.5,2.4,3.7,1.0],"scores":[0.18962,-0.68029,0.30642,-0.02055],"errors":[0.7464,0.30711,0.02055,0.0]},{"id":82,"species":1,"features":[5.8,2.7,3.9,1.2],"scores":[-0.13643,-0.31403,0.17724,0.03294],"errors":[0.3621,0.18028,0.03294,0.0]},{"id":83,"species":1,"features":[6.0,2.7,5.1,1.6],"scores":[-1.38003,-0.42095,-0.01617,-0.1783],"errors":[0.45745,0.17904,0.1783,0.0]},{"id":84,"species":1,"features":[5.4,3.0,4.5,1.5],"scores":[-0.58801,-0.48429,-0.44443,-0.25098],"errors":[0.70359,0.5104,0.25098,0.0]},{"id":85,"species":1,"features":[6.0,3.4,4.5,1.6],"scores":[-0.80686,0.19418,-0.38896,-0.11421],"errors":[0.44949,0.40538,0.11421,0.0]},{"id":86,"species":1,"features":[6.7,3.1,4.7,1.5],"scores":[-1.22069,0.40762,0.23717,0.03122],"errors":[0.47263,0.23921,0.03122,0.0]},{"id":87,"species":1,"features":[6.3,2.3,4.4,1.3],"scores":[-0.8151,-0.37204,0.61472,0.15402],"errors":[0.73486,0.63372,0.15402,0.0]},{"id":88,"species":1,"features":[5.6,3.0,4.1,1.3],"scores":[-0.24596,-0.26852,-0.18837,-0.14667],"errors":[0.35931,0.23874,0.14667,0.0]},{"id":89,"species":1,"features":[5.5,2.5,4.0,1.3],"scores":[-0.16641,-0.68193,0.06001,0.02962],"errors":[0.6852,0.06692,0.02962,0.0]},{"id":90,"species":1,"features":[5.5,2.6,4.4,1.2],"scores":[-0.4648,-0.67071,0.02431,-0.26965],"errors":[0.7233,0.27074,0.26965,0.0]},{"id":91,"species":1,"features":[6.1,3.0,4.6,1.4],"scores":[-0.89082,-0.03446,0.00995,-0.15348],"errors":[0.15762,0.15381,0.15348,0.0]},{"id":92,"species":1,"features":[5.8,2.6,4.0,1.2],"scores":[-0.23055,-0.40439,0.22941,0.01693],"errors":[0.46524,0.23003,0.01693,0.0]},{"id":93,"species":1,"features":[5.0,2.3,3.3,1.0],"scores":[0.70453,-1.01225,0.10569,0.04561],"errors":[1.01877,0.11511,0.04561,0.0]},{"id":94,"species":1,"features":[5.6,2.7,4.2,1.3],"scores":[-0.35698,-0.50491,-0.01662,-0.09874],"errors":[0.51474,0.10013,0.09874,0.0]},{"id":95,"species":1,"features":[5.7,3.0,4.2,1.2],"scores":[-0.33193,-0.21265,-0.0832,-0.23848],"errors":[0.33017,0.25257,0.23848,0.0]},{"id":96,"species":1,"features":[5.7,2.9,4.2,1.3],"scores":[-0.37622,-0.29322,-0.078,-0.13114],"errors":[0.33054,0.15258,0.13114,0.0]},{"id":97,"species":1,"features":[6.2,2.9,4.3,1.3],"scores":[-0.64258,0.01774,0.20539,-0.02138],"errors":[0.20726,0.2065,0.02138,0.0]},{"id":98,"species":1,"features":[5.1,2.5,3.0,1.1],"scores":[0.90647,-0.75609,0.0126,0.23253],"errors":[0.79114,0.23288,0.23253,0.0]},{"id":99,"species":1,"features":[5.7,2.8,4.1,1.3],"scores":[-0.299,-0.3489,-0.01058,-0.05118],"errors":[0.35279,0.05226,0.05118,0.0]},{"id":100,"species":2,"features":[6.3,3.3,6.0,2.5],"scores":[-2.53119,-0.00985,-0.76017,-0.02906],"errors":[0.76078,0.76072,0.02906,0.0]},{"id":101,"species":2,"features":[5.8,2.7,5.1,1.9],"scores":[-1.41524,-0.57492,-0.29632,-0.0153],"errors":[0.64697,0.29672,0.0153,0.0]},{"id":102,"species":2,"features":[7.1,3.0,5.9,2.1],"scores":[-2.61668,0.3439,0.11079,0.06577],"errors":[0.36725,0.12884,0.06577,0.0]},{"id":103,"species":2,"features":[6.3,2.9,5.6,1.8],"scores":[-1.97153,-0.17973,-0.10842,-0.23679],"errors":[0.31643,0.26043,0.23679,0.0]},{"id":104,"species":2,"features":[6.5,3.0,5.8,2.2],"scores":[-2.35001,-0.04026,-0.28539,-0.00017],"errors":[0.28822,0.28539,0.00017,0.0]},{"id":105,"species":2,"features":[7.6,3.0,6.6,2.1],"scores":[-3.39704,0.55084,0.34844,-0.11237],"errors":[0.66141,0.36611,0.11237,0.0]},{"id":106,"species":2,"features":[4.9,2.5,4.5,1.7],"scores":[-0.52123,-1.19276,-0.54566,-0.09813],"errors":[1.31531,0.55441,0.09813,0.0]},{"id":107,"species":2,"features":[7.3,2.9,6.3,1.8],"scores":[-2.93259,0.3555,0.42024,-0.25719],"errors":[0.60756,0.4927,0.25719,0.0]},{"id":108,"species":2,"features":[6.7,2.5,5.8,1.8],"scores":[-2.32123,-0.24383,0.3483,-0.07867],"errors":[0.43239,0.35708,0.07867,0.0]},{"id":109,"species":2,"features":[7.2,3.6,6.1,2.5],"scores":[-2.91675,0.78279,-0.42334,0.11098],"errors":[0.89682,0.43764,0.11098,0.0]},{"id":110,"species":2,"features":[6.5,3.2,5.1,2.0],"scores":[-1.66177,0.24223,-0.24244,0.12104],"errors":[0.36346,0.27098,0.12104,0.0]},{"id":111,"species":2,"features":[6.4,2.7,5.3,1.9],"scores":[-1.8034,-0.21564,0.03765,0.07802],"errors":[0.23239,0.08663,0.07802,0.0]},{"id":112,"species":2,"features":[6.8,3.0,5.5,2.1],"scores":[-2.16559,0.21628,-0.03333,0.16306],"errors":[0.2729,0.16643,0.16306,0.0]},{"id":113,"species":2,"features":[5.7,2.5,5.0,2.0],"scores":[-1.34616,-0.77682,-0.2819,0.14044],"errors":[0.83824,0.31495,0.14044,0.0]},{"id":114,"species":2,"features":[5.8,2.8,5.1,2.4],"scores":[-1.58593,-0.53964,-0.62903,0.32955],"errors":[0.8919,0.71013,0.32955,0.0]},{"id":115,"species":2,"features":[6.4,3.2,5.3,2.3],"scores":[-1.90446,0.11925,-0.47964,0.21962],"errors":[0.54084,0.52753,0.21962,0.0]},{"id":116,"species":2,"features":[6.5,3.0,5.5,1.8],"scores":[-1.94969,0.04194,-0.04419,-0.15768],"errors":[0.16904,0.16376,0.15768,0.0]},{"id":117,"species":2,"features":[7.7,3.8,6.7,2.2],"scores":[-3.48706,1.17574,-0.13389,-0.30922],"errors":[1.22307,0.33696,0.30922,0.0]},{"id":118,"species":2,"features":[7.7,2.6,6.9,2.3],"scores":[-3.79565,0.25732,0.51377,0.05385],"errors":[0.57712,0.51658,0.05385,0.0]},{"id":119,"species":2,"features":[6.0,2.2,5.0,1.5],"scores":[-1.30079,-0.76115,0.345,-0.04582],"errors":[0.83694,0.34803,0.04582,0.0]},{"id":120,"species":2,"features":[6.9,3.2,5.7,2.3],"scores":[-2.42782,0.3782,-0.21912,0.18543],"errors":[0.47479,0.28705,0.18543,0.0]},{"id":121,"species":2,"features":[5.6,2.8,4.9,2.0],"scores":[-1.199,-0.60609,-0.51186,0.06096],"errors":[0.79565,0.51547,0.06096,0.0]},{"id":122,"species":2,"features":[7.7,2.8,6.7,2.0],"scores":[-3.49992,0.46067,0.57318,-0.14023],"errors":[0.74861,0.59009,0.14023,0.0]},{"id":123,"species":2,"features":[6.3,2.7,4.9,1.8],"scores":[-1.38877,-0.2044,0.06452,0.16304],"errors":[0.2693,0.17534,0.16304,0.0]},{"id":124,"species":2,"features":[6.7,3.3,5.7,2.1],"scores":[-2.27543,0.33499,-0.28615,-0.06037],"errors":[0.44469,0.29245,0.06037,0.0]},{"id":125,"species":2,"features":[7.2,3.2,6.0,1.8],"scores":[-2.61409,0.5609,0.20553,-0.2407],"errors":[0.64404,0.31652,0.2407,0.0]},{"id":126,"species":2,"features":[6.2,2.8,4.8,1.8],"scores":[-1.25851,-0.1797,-0.04585,0.1475],"errors":[0.23697,0.15446,0.1475,0.0]},{"id":127,"species":2,"features":[6.1,3.0,4.9,1.8],"scores":[-1.29113,-0.11667,-0.23126,0.00403],"errors":[0.25905,0.23129,0.00403,0.0]},{"id":128,"species":2,"features":[6.4,2.8,5.6,2.1],"scores":[-2.12361,-0.20973,-0.15418,0.05283],"errors":[0.26561,0.16298,0.05283,0.0]},{"id":129,"species":2,"features":[7.2,3.0,5.8,1.6],"scores":[-2.388,0.46464,0.44953,-0.23152],"errors":[0.68671,0.50565,0.23152,0.0]},{"id":130,"species":2,"features":[7.4,2.8,6.1,1.9],"scores":[-2.84167,0.37527,0.4989,-0.02234],"errors":[0.62468,0.4994,0.02234,0.0]},{"id":131,"species":2,"features":[7.9,3.8,6.4,2.0],"scores":[-3.23067,1.37417,0.11455,-0.2529],"errors":[1.40193,0.27763,0.2529,0.0]},{"id":132,"species":2,"features":[6.4,2.8,5.6,2.2],"scores":[-2.15944,-0.21728,-0.20876,0.12819],"errors":[0.32745,0.24498,0.12819,0.0]},{"id":133,"species":2,"features":[6.3,2.8,5.1,1.5],"scores":[-1.44416,-0.14341,0.15323,-0.191],"errors":[0.28377,0.24487,0.191,0.0]},{"id":134,"species":2,"features":[6.1,2.6,5.6,1.4],"scores":[-1.78129,-0.4999,0.17288,-0.50543],"errors":[0.73161,0.53418,0.50543,0.0]},{"id":135,"species":2,"features":[7.7,3.0,6.1,2.3],"scores":[-3.0765,0.68809,0.33559,0.30983],"errors":[0.82588,0.45674,0.30983,0.0]},{"id":136,"species":2,"features":[6.3,3.4,5.6,2.4],"scores":[-2.14424,0.14006,-0.73488,0.05554],"errors":[0.75017,0.73697,0.05554,0.0]},{"id":137,"species":2,"features":[6.4,3.1,5.5,1.8],"scores":[-1.9051,0.0493,-0.16218,-0.2212],"errors":[0.27868,0.27429,0.2212,0.0]},{"id":138,"species":2,"features":[6.0,3.0,4.8,1.8],"scores":[-1.16933,-0.16499,-0.28184,0.02046],"errors":[0.32722,0.28258,0.02046,0.0]},{"id":139,"species":2,"features":[6.9,3.1,5.4,2.1],"scores":[-2.10761,0.37229,-0.02729,0.21062],"errors":[0.42861,0.21238,0.21062,0.0]},{"id":140,"species":2,"features":[6.7,3.1,5.6,2.4],"scores":[-2.31415,0.18365,-0.32269,0.27765],"errors":[0.46363,0.4257,0.27765,0.0]},{"id":141,"species":2,"features":[6.9,3.1,5.1,2.3],"scores":[-1.92227,0.4092,-0.11359,0.5053],"errors":[0.66006,0.51791,0.5053,0.0]},{"id":142,"species":2,"features":[5.8,2.7,5.1,1.9],"scores":[-1.41524,-0.57492,-0.29632,-0.0153],"errors":[0.64697,0.29672,0.0153,0.0]},{"id":143,"species":2,"features":[6.8,3.2,5.9,2.3],"scores":[-2.56301,0.27786,-0.29257,0.05791],"errors":[0.40763,0.29825,0.05791,0.0]},{"id":144,"species":2,"features":[6.7,3.3,5.7,2.5],"scores":[-2.41875,0.3048,-0.50448,0.24109],"errors":[0.63681,0.55913,0.24109,0.0]},{"id":145,"species":2,"features":[6.7,3.0,5.2,2.3],"scores":[-1.94411,0.18753,-0.17783,0.4262],"errors":[0.49843,0.46181,0.4262,0.0]},{"id":146,"species":2,"features":[6.3,2.5,5.0,1.9],"scores":[-1.52717,-0.37532,0.1219,0.25437],"errors":[0.46949,0.28207,0.25437,0.0]},{"id":147,"species":2,"features":[6.5,3.0,5.2,2.0],"scores":[-1.76435,0.07886,-0.13048,0.137],"errors":[0.20497,0.1892,0.137,0.0]},{"id":148,"species":2,"features":[6.2,3.4,5.4,2.3],"scores":[-1.90094,0.11663,-0.72325,0.0446],"errors":[0.73395,0.72463,0.0446,0.0]},{"id":149,"species":2,"features":[5.9,3.0,5.1,1.8],"scores":[-1.39019,-0.28266,-0.36291,-0.15504],"errors":[0.48543,0.39464,0.15504,0.0]}],"explained":[0.92461872,0.05306648,0.01710261,0.00521218],"cumulative":[0.92461872,0.97768521,0.99478782,1.0],"meanErrors":[0.29258214,0.1591888,0.07693535,0.0],"errorDomain":[0.0,1.40193],"mean":[5.843333,3.057333,3.758,1.199333],"featureCount":4,"sampleCount":150};
+    const SPECIES = [
+      { key: "setosa", label: "setosa", color: "#d76735", shape: "circle" },
+      { key: "versicolor", label: "versicolor", color: "#2878b5", shape: "diamond" },
+      { key: "virginica", label: "virginica", color: "#3d8c62", shape: "triangle" }
+    ];
+
+    const state = {
+      k: 2,
+      xAxis: 0,
+      yAxis: 1,
+      colorMode: "species",
+      visibleSpecies: new Set([0, 1, 2]),
+      selectedId: 0
+    };
+
+    const dom = {
+      svg: document.getElementById("scatter"),
+      tooltip: document.getElementById("tooltip"),
+      xAxis: document.getElementById("x-axis"),
+      yAxis: document.getElementById("y-axis"),
+      kButtons: document.getElementById("k-buttons"),
+      kReadout: document.getElementById("k-readout"),
+      colorMode: document.getElementById("color-mode"),
+      speciesFilter: document.getElementById("species-filter"),
+      legend: document.getElementById("legend"),
+      varianceGrid: document.getElementById("variance-grid"),
+      sampleDetail: document.getElementById("sample-detail"),
+      retainedVariance: document.getElementById("retained-variance"),
+      retainedNote: document.getElementById("retained-note"),
+      meanRmse: document.getElementById("mean-rmse"),
+      selectedCount: document.getElementById("selected-count"),
+      visibleCount: document.getElementById("visible-count"),
+      summaryCopy: document.getElementById("summary-copy")
+    };
+
+    function format(value, digits = 2) {
+      return Number(value).toFixed(digits);
+    }
+
+    function percent(value, digits = 2) {
+      return `${(value * 100).toFixed(digits)}%`;
+    }
+
+    function inverseLerp(a, b, value) {
+      if (b === a) return 0.5;
+      return Math.max(0, Math.min(1, (value - a) / (b - a)));
+    }
+
+    function errorColor(value) {
+      const t = inverseLerp(DATA.errorDomain[0], DATA.errorDomain[1], value);
+      if (t < 0.33) {
+        const u = t / 0.33;
+        return `rgb(${Math.round(90 + 48 * u)}, ${Math.round(169 + 34 * u)}, ${Math.round(230 - 110 * u)})`;
+      }
+      if (t < 0.66) {
+        const u = (t - 0.33) / 0.33;
+        return `rgb(${Math.round(138 + 104 * u)}, ${Math.round(203 - 19 * u)}, ${Math.round(120 - 45 * u)})`;
+      }
+      const u = (t - 0.66) / 0.34;
+      return `rgb(${Math.round(242 - 5 * u)}, ${Math.round(184 - 78 * u)}, ${Math.round(75 - 15 * u)})`;
+    }
+
+    function createSvgElement(name, attributes = {}) {
+      const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+      Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, String(value)));
+      return element;
+    }
+
+    function tickValues(min, max, count = 5) {
+      const step = (max - min) / count;
+      return Array.from({ length: count + 1 }, (_, index) => min + step * index);
+    }
+
+    function niceRange(values) {
+      let min = Math.min(...values);
+      let max = Math.max(...values);
+      const padding = Math.max((max - min) * 0.10, 0.12);
+      min -= padding;
+      max += padding;
+      return [min, max];
+    }
+
+    function markerElement(sample, x, y, color) {
+      const species = SPECIES[sample.species];
+      let element;
+      if (species.shape === "circle") {
+        element = createSvgElement("circle", { cx: x, cy: y, r: 4.4 });
+      } else if (species.shape === "diamond") {
+        element = createSvgElement("rect", {
+          x: x - 3.7,
+          y: y - 3.7,
+          width: 7.4,
+          height: 7.4,
+          transform: `rotate(45 ${x} ${y})`
+        });
+      } else {
+        element = createSvgElement("path", {
+          d: `M ${x} ${y - 5} L ${x + 4.7} ${y + 3.8} L ${x - 4.7} ${y + 3.8} Z`
+        });
+      }
+      element.setAttribute("class", "point");
+      element.setAttribute("fill", color);
+      element.setAttribute("data-point", String(sample.id));
+      element.setAttribute("aria-label", `${sample.id + 1} 号 ${species.label} 样本`);
+      const title = createSvgElement("title");
+      title.textContent = `${sample.id + 1} · ${species.label} · ${format(sample.scores[state.xAxis])}, ${format(sample.scores[state.yAxis])}`;
+      element.appendChild(title);
+      return element;
+    }
+
+    function drawScatter() {
+      const rect = dom.svg.getBoundingClientRect();
+      const width = Math.max(320, rect.width);
+      const height = Math.max(430, rect.height);
+      const margin = { top: 28, right: 26, bottom: 58, left: 66 };
+      const innerWidth = width - margin.left - margin.right;
+      const innerHeight = height - margin.top - margin.bottom;
+      const visible = DATA.samples.filter((sample) => state.visibleSpecies.has(sample.species));
+      const xValues = visible.map((sample) => sample.scores[state.xAxis]);
+      const yValues = visible.map((sample) => sample.scores[state.yAxis]);
+      const [xMin, xMax] = niceRange(xValues);
+      const [yMin, yMax] = niceRange(yValues);
+
+      const mapX = (value) => margin.left + ((value - xMin) / (xMax - xMin)) * innerWidth;
+      const mapY = (value) => margin.top + innerHeight - ((value - yMin) / (yMax - yMin)) * innerHeight;
+
+      dom.svg.replaceChildren();
+      dom.svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+      dom.svg.setAttribute(
+        "aria-label",
+        `鸢尾花 PC${state.xAxis + 1} 与 PC${state.yAxis + 1} 散点图，当前显示 ${visible.length} 个样本。`
+      );
+
+      const xTicks = tickValues(xMin, xMax);
+      const yTicks = tickValues(yMin, yMax);
+      xTicks.forEach((tick) => {
+        const x = mapX(tick);
+        dom.svg.appendChild(createSvgElement("line", {
+          x1: x, x2: x, y1: margin.top, y2: margin.top + innerHeight, class: "grid-line"
+        }));
+        const label = createSvgElement("text", {
+          x, y: height - 31, "text-anchor": "middle", class: "tick-label"
+        });
+        label.textContent = format(tick, 1);
+        dom.svg.appendChild(label);
+      });
+      yTicks.forEach((tick) => {
+        const y = mapY(tick);
+        dom.svg.appendChild(createSvgElement("line", {
+          x1: margin.left, x2: margin.left + innerWidth, y1: y, y2: y, class: "grid-line"
+        }));
+        const label = createSvgElement("text", {
+          x: margin.left - 11, y: y + 3, "text-anchor": "end", class: "tick-label"
+        });
+        label.textContent = format(tick, 1);
+        dom.svg.appendChild(label);
+      });
+
+      const xZero = mapX(0);
+      const yZero = mapY(0);
+      if (xZero >= margin.left && xZero <= margin.left + innerWidth) {
+        dom.svg.appendChild(createSvgElement("line", {
+          x1: xZero, x2: xZero, y1: margin.top, y2: margin.top + innerHeight, class: "zero-line"
+        }));
+      }
+      if (yZero >= margin.top && yZero <= margin.top + innerHeight) {
+        dom.svg.appendChild(createSvgElement("line", {
+          x1: margin.left, x2: margin.left + innerWidth, y1: yZero, y2: yZero, class: "zero-line"
+        }));
+      }
+
+      const xLabel = createSvgElement("text", {
+        x: margin.left + innerWidth / 2,
+        y: height - 8,
+        "text-anchor": "middle",
+        class: "axis-label"
+      });
+      xLabel.textContent = `PC${state.xAxis + 1} · ${percent(DATA.explained[state.xAxis])} 方差`;
+      dom.svg.appendChild(xLabel);
+
+      const yLabel = createSvgElement("text", {
+        x: 15,
+        y: margin.top + innerHeight / 2,
+        "text-anchor": "middle",
+        transform: `rotate(-90 15 ${margin.top + innerHeight / 2})`,
+        class: "axis-label"
+      });
+      yLabel.textContent = `PC${state.yAxis + 1} · ${percent(DATA.explained[state.yAxis])} 方差`;
+      dom.svg.appendChild(yLabel);
+
+      const selected = DATA.samples[state.selectedId];
+      visible.forEach((sample) => {
+        const x = mapX(sample.scores[state.xAxis]);
+        const y = mapY(sample.scores[state.yAxis]);
+        const color = state.colorMode === "species"
+          ? SPECIES[sample.species].color
+          : errorColor(sample.errors[state.k - 1]);
+        dom.svg.appendChild(markerElement(sample, x, y, color));
+      });
+
+      if (state.visibleSpecies.has(selected.species)) {
+        dom.svg.appendChild(createSvgElement("circle", {
+          cx: mapX(selected.scores[state.xAxis]),
+          cy: mapY(selected.scores[state.yAxis]),
+          r: 8.5,
+          class: "selection-ring"
+        }));
+      }
+
+      dom.visibleCount.textContent = `${visible.length} points`;
+      dom.selectedCount.textContent = String(visible.length);
+      renderLegend();
+      renderDetail(selected);
+    }
+
+    function renderLegend() {
+      if (state.colorMode === "species") {
+        dom.legend.innerHTML = SPECIES
+          .map((species) => `
+            <span class="legend-item" style="color:${species.color}">
+              <span class="legend-shape ${species.shape}"></span>
+              <span>${species.label}</span>
+            </span>
+          `)
+          .join("");
+      } else {
+        dom.legend.innerHTML = `
+          <span class="legend-scale">
+            <span>低误差</span>
+            <span class="scale-gradient"></span>
+            <span>高误差</span>
+          </span>
+          <span class="legend-item">颜色按 k=${state.k} 的重构残差编码</span>
+        `;
+      }
+    }
+
+    function renderKState() {
+      const retained = DATA.cumulative[state.k - 1];
+      const meanResidual = DATA.meanErrors[state.k - 1];
+      dom.retainedVariance.textContent = percent(retained);
+      dom.retainedNote.textContent = `前 ${state.k} 个主成分`;
+      dom.meanRmse.textContent = format(meanResidual, 3);
+      dom.kReadout.textContent = `${state.k} / 4`;
+      dom.summaryCopy.textContent = state.k === 1
+        ? "一维投影压缩最强，但会丢弃第二主成分带来的细节。"
+        : state.k === 2
+          ? "二维投影保留主要方差，也保留大部分类别分离结构。"
+          : state.k === 3
+            ? "三维投影已接近完整表示，仅压缩最后一个主成分。"
+            : "保留全部四个主成分，重构误差为零。";
+      Array.from(dom.kButtons.querySelectorAll("[data-k]")).forEach((button) => {
+        const active = Number(button.dataset.k) === state.k;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+      });
+    }
+
+    function renderVarianceBars() {
+      dom.varianceGrid.innerHTML = DATA.explained
+        .map((value, index) => `
+          <div class="variance-row ${index < state.k ? "included" : ""}">
+            <span class="variance-name">PC${index + 1}</span>
+            <div class="variance-track"><div class="variance-fill" style="width:${Math.max(1.5, value * 100)}%"></div></div>
+            <span class="variance-value">${percent(value)}</span>
+          </div>
+        `)
+        .join("");
+    }
+
+    function renderDetail(sample) {
+      const species = SPECIES[sample.species];
+      const residualPerFeature = sample.errors[state.k - 1] / Math.sqrt(DATA.featureCount);
+      dom.sampleDetail.innerHTML = `
+        <div class="sample-title">
+          <span class="sample-index">${String(sample.id + 1).padStart(2, "0")}</span>
+          <span>
+            <span class="sample-name" style="color:${species.color}">${species.label}</span>
+            <span class="detail-key">第 ${sample.id + 1} 个样本</span>
+          </span>
+        </div>
+        <div class="detail-grid">
+          <div><div class="detail-key">PC${state.xAxis + 1}</div><div class="detail-value">${format(sample.scores[state.xAxis], 3)}</div></div>
+          <div><div class="detail-key">PC${state.yAxis + 1}</div><div class="detail-value">${format(sample.scores[state.yAxis], 3)}</div></div>
+          <div><div class="detail-key">花萼长 / 宽</div><div class="detail-value">${format(sample.features[0], 1)} / ${format(sample.features[1], 1)}</div></div>
+          <div><div class="detail-key">花瓣长 / 宽</div><div class="detail-value">${format(sample.features[2], 1)} / ${format(sample.features[3], 1)}</div></div>
+          <div><div class="detail-key">重构残差长度</div><div class="detail-value">${format(sample.errors[state.k - 1], 3)}</div></div>
+          <div><div class="detail-key">每特征 RMSE</div><div class="detail-value">${format(residualPerFeature, 3)}</div></div>
+        </div>
+      `;
+    }
+
+    function renderSpeciesFilter() {
+      dom.speciesFilter.innerHTML = SPECIES
+        .map((species, index) => `
+          <button
+            class="species-button"
+            type="button"
+            data-species="${index}"
+            aria-pressed="${state.visibleSpecies.has(index)}"
+            style="--dot-color:${species.color}"
+          >
+            <span class="species-dot"></span>${species.label}
+          </button>
+        `)
+        .join("");
+    }
+
+    function showTooltip(sample, clientX, clientY) {
+      const species = SPECIES[sample.species];
+      dom.tooltip.innerHTML = `
+        <strong>${sample.id + 1} · ${species.label}</strong>
+        <div class="tooltip-grid">
+          <span>PC${state.xAxis + 1}</span><span>${format(sample.scores[state.xAxis], 3)}</span>
+          <span>PC${state.yAxis + 1}</span><span>${format(sample.scores[state.yAxis], 3)}</span>
+          <span>残差</span><span>${format(sample.errors[state.k - 1], 3)}</span>
+        </div>
+      `;
+      dom.tooltip.classList.add("visible");
+      const width = dom.tooltip.offsetWidth;
+      const height = dom.tooltip.offsetHeight;
+      const left = Math.min(window.innerWidth - width - 12, clientX + 14);
+      const top = Math.max(12, Math.min(window.innerHeight - height - 12, clientY + 14));
+      dom.tooltip.style.left = `${left}px`;
+      dom.tooltip.style.top = `${top}px`;
+    }
+
+    function hideTooltip() {
+      dom.tooltip.classList.remove("visible");
+    }
+
+    dom.svg.addEventListener("pointermove", (event) => {
+      const point = event.target.closest("[data-point]");
+      if (!point) {
+        hideTooltip();
+        return;
+      }
+      const sample = DATA.samples[Number(point.dataset.point)];
+      showTooltip(sample, event.clientX, event.clientY);
+    });
+
+    dom.svg.addEventListener("pointerleave", hideTooltip);
+
+    dom.svg.addEventListener("click", (event) => {
+      const point = event.target.closest("[data-point]");
+      if (!point) return;
+      state.selectedId = Number(point.dataset.point);
+      drawScatter();
+    });
+
+    dom.xAxis.addEventListener("change", () => {
+      state.xAxis = Number(dom.xAxis.value);
+      if (state.xAxis === state.yAxis) {
+        state.yAxis = (state.xAxis + 1) % DATA.featureCount;
+        dom.yAxis.value = String(state.yAxis);
+      }
+      drawScatter();
+    });
+
+    dom.yAxis.addEventListener("change", () => {
+      state.yAxis = Number(dom.yAxis.value);
+      if (state.yAxis === state.xAxis) {
+        state.xAxis = (state.yAxis + 1) % DATA.featureCount;
+        dom.xAxis.value = String(state.xAxis);
+      }
+      drawScatter();
+    });
+
+    dom.kButtons.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-k]");
+      if (!button) return;
+      state.k = Number(button.dataset.k);
+      renderKState();
+      renderVarianceBars();
+      drawScatter();
+    });
+
+    dom.colorMode.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-mode]");
+      if (!button) return;
+      state.colorMode = button.dataset.mode;
+      Array.from(dom.colorMode.querySelectorAll("[data-mode]")).forEach((modeButton) => {
+        const active = modeButton.dataset.mode === state.colorMode;
+        modeButton.classList.toggle("active", active);
+        modeButton.setAttribute("aria-pressed", String(active));
+      });
+      drawScatter();
+    });
+
+    dom.speciesFilter.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-species]");
+      if (!button) return;
+      const speciesIndex = Number(button.dataset.species);
+      if (state.visibleSpecies.has(speciesIndex)) {
+        if (state.visibleSpecies.size === 1) return;
+        state.visibleSpecies.delete(speciesIndex);
+      } else {
+        state.visibleSpecies.add(speciesIndex);
+      }
+      renderSpeciesFilter();
+      drawScatter();
+    });
+
+    renderSpeciesFilter();
+    renderKState();
+    renderVarianceBars();
+    drawScatter();
+    window.addEventListener("resize", drawScatter);
+  </script>
+</body>
+</html>
